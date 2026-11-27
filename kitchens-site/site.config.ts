@@ -61,7 +61,7 @@ export const siteConfig = {
 
   /** Shown as text with a link only. Never output as aggregateRating in JSON-LD. */
   rating: {
-    // TO_CONFIRM: figures copied from Google in Nov 2026; update them when they change.
+    // TO_CONFIRM: figures supplied in Nov 2026; check them against Google before launch and update when they change.
     text: "4.9 على Google (432 مراجعة)",
     url: mapsUrl,
   },
