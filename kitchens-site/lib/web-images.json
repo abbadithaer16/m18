@@ -1,0 +1,27 @@
+{
+  "/images/logo.png": {
+    "src": "/images/web/logo.webp",
+    "width": 400,
+    "height": 101
+  },
+  "/images/logo-light.png": {
+    "src": "/images/web/logo-light.webp",
+    "width": 440,
+    "height": 111
+  },
+  "/images/gallery/kitchen-white-marble.jpg": {
+    "src": "/images/web/kitchen-white-marble.webp",
+    "width": 1100,
+    "height": 858
+  },
+  "/images/gallery/kitchen-olive-oak.jpg": {
+    "src": "/images/web/kitchen-olive-oak.webp",
+    "width": 802,
+    "height": 1600
+  },
+  "/images/gallery/kitchen-sage-shaker.jpg": {
+    "src": "/images/web/kitchen-sage-shaker.webp",
+    "width": 900,
+    "height": 898
+  }
+}

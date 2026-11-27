@@ -2,6 +2,8 @@
 
 AUREX / ONE: a scroll-driven 3D launch site. See `README.md` for structure.
 
+`kitchens-site/` is a separate Next.js 16 + TypeScript + Tailwind 4 app with its own `package.json`; the Vite/JSX stack notes below do not apply to it. See `kitchens-site/README.md`.
+
 ## Stack (check `package-lock.json` before trusting a skill's examples)
 
 - Vite 8, React 19, **JavaScript/JSX** (no TypeScript sources or `tsconfig`; only `@types/react*` are installed).

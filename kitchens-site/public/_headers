@@ -1,0 +1,6 @@
+# Netlify headers for the static export
+/sw.js
+  Cache-Control: no-cache
+
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable

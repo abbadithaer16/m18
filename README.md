@@ -75,6 +75,14 @@ under any subpath, and Vite copies it into `dist/` unchanged.
 - The travel facts were written without checked sources. Verify them before
   relying on them.
 
+## Fifth site: kitchens-site (separate Next.js app)
+
+`kitchens-site/` is a standalone Next.js (App Router, TypeScript, Tailwind)
+project for a kitchen company in Amman, with its own `package.json`, a 3D
+kitchen configurator and a static export for Netlify. It shares nothing with
+the Vite build at the repo root and is not part of the GitHub Pages deploy.
+See `kitchens-site/README.md`.
+
 ## Project structure
 
 ```
