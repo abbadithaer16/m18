@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import type { DoorStyleId, HandleTypeId, LayoutId, WorktopKind } from "./types";
 
 const stroke = { fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinejoin: "round" as const };
@@ -36,24 +38,77 @@ export function HandleIcon({ id }: { id: HandleTypeId }) {
 }
 
 /** Small drawn swatch for each worktop material (no image files). */
-export function WorktopSwatch({ kind, color }: { kind: WorktopKind; color: string }) {
+export function WorktopSwatch({ kind, color, accents = [] }: { kind: WorktopKind; color: string; accents?: string[] }) {
+  const a0 = accents[0] ?? "#8d8a86";
+  const dots = [6, 14, 22, 31, 39, 47, 55, 10, 27, 44, 59, 18, 36, 51, 3, 62];
   return (
     <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden="true" className="rounded-sm">
       <rect width="64" height="40" fill={color} />
       {kind === "marble" && (
-        <path d="M-2 30 C 12 24, 18 28, 30 18 S 50 8, 66 4 M20 40 C 26 33, 36 32, 40 26" fill="none" stroke="#8d8a86" strokeWidth="0.9" strokeOpacity="0.7" />
+        <path
+          d="M-2 30 C 12 24, 18 28, 30 18 S 50 8, 66 4 M20 40 C 26 33, 36 32, 40 26 M44 40 C 48 34, 56 30, 66 30"
+          fill="none"
+          stroke={a0}
+          strokeWidth="1"
+          strokeOpacity="0.75"
+        />
       )}
-      {kind === "granite" &&
-        [6, 14, 22, 31, 39, 47, 55, 10, 27, 44, 59, 18, 36, 51].map((x, i) => (
-          <circle key={i} cx={x} cy={(i * 13) % 37 + 2} r={i % 3 === 0 ? 0.9 : 0.6} fill={i % 5 === 0 ? "#d9d9dc" : "#5b5c60"} />
+      {(kind === "granite" || kind === "quartz") &&
+        dots.map((x, i) => (
+          <circle
+            key={i}
+            cx={x}
+            cy={((i * 13) % 37) + 2}
+            r={kind === "quartz" ? 0.5 : i % 3 === 0 ? 1 : 0.65}
+            fill={accents[i % Math.max(1, accents.length)] ?? a0}
+          />
+        ))}
+      {kind === "terrazzo" &&
+        dots.map((x, i) => (
+          <rect
+            key={i}
+            x={x - 1.6}
+            y={((i * 11) % 34) + 2}
+            width={i % 4 === 0 ? 4 : 2.4}
+            height={i % 4 === 0 ? 3 : 2}
+            transform={`rotate(${i * 37} ${x} ${((i * 11) % 34) + 3})`}
+            fill={accents[i % Math.max(1, accents.length)] ?? a0}
+          />
         ))}
       {kind === "concrete" &&
-        [8, 19, 33, 46, 57, 26, 51].map((x, i) => (
-          <circle key={i} cx={x} cy={(i * 11) % 34 + 4} r="0.9" fill="#6f6d69" fillOpacity="0.7" />
-        ))}
+        [8, 19, 33, 46, 57, 26, 51].map((x, i) => <circle key={i} cx={x} cy={((i * 11) % 34) + 4} r="0.9" fill="#6f6d69" fillOpacity="0.7" />)}
       {kind === "wood" && (
-        <path d="M0 8 Q 32 5 64 9 M0 17 Q 30 14 64 18 M0 27 Q 34 24 64 28 M0 35 Q 28 33 64 36" fill="none" stroke="#7d5a38" strokeWidth="0.8" strokeOpacity="0.55" />
+        <path
+          d="M0 8 Q 32 5 64 9 M0 17 Q 30 14 64 18 M0 27 Q 34 24 64 28 M0 35 Q 28 33 64 36"
+          fill="none"
+          stroke="#7d5a38"
+          strokeWidth="0.8"
+          strokeOpacity="0.55"
+        />
       )}
+    </svg>
+  );
+}
+
+/** Backsplash options: the worktop itself, white subway tiles, or painted glass. */
+export function BacksplashSwatch({ kind, worktop, glass }: { kind: "same" | "subway" | "glass"; worktop: ReactNode; glass: string }) {
+  if (kind === "same") return <>{worktop}</>;
+  if (kind === "subway") {
+    return (
+      <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden="true" className="rounded-sm">
+        <rect width="64" height="40" fill="#d6d2cb" />
+        {[0, 1, 2, 3, 4].map((r) =>
+          [-1, 0, 1, 2, 3, 4].map((k) => (
+            <rect key={`${r}-${k}`} x={k * 16 + (r % 2 ? 8 : 0) + 0.5} y={r * 8 + 0.5} width="15" height="7" fill="#f4f3f0" />
+          )),
+        )}
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden="true" className="rounded-sm">
+      <rect width="64" height="40" fill={glass} />
+      <path d="M0 40 L 30 0 L 44 0 L 14 40 Z" fill="#ffffff" fillOpacity="0.22" />
     </svg>
   );
 }

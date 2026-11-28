@@ -1,65 +1,100 @@
-import { Color, MeshStandardMaterial } from "three";
+/**
+ * Materials, built in small groups so one change (say, the handle colour)
+ * only replaces the materials it affects. Old materials are disposed a
+ * moment after the new ones have rendered, so three.js keeps reusing the
+ * compiled shader programs instead of recompiling them (a visible hitch on
+ * phones).
+ */
+import { AdditiveBlending, Color, DoubleSide, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
+import type { Material } from "three";
 
 import type { MatKey } from "./plan";
-import { woodTexture, worktopTexture } from "./textures";
-import type { FinishOption, HandleColorOption, WorktopOption } from "./types";
+import { brushedTexture, rampTexture, subwayTexture, woodTexture, worktopTexture } from "./textures";
+import type { BacksplashOption, CabinetColor, HandleColorOption, PaintFinishId, WorktopOption } from "./types";
 
-export type MaterialSet = Record<MatKey, MeshStandardMaterial>;
+type Group<K extends MatKey> = Record<K, Material>;
 
-/** Metal look per handle colour id; unknown ids fall back to a satin metal. */
-function handleMaterial(option: HandleColorOption | undefined) {
-  const color = option?.color ?? "#A7ABB0";
-  if (option?.id === "black") return new MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.42 });
-  if (option?.id === "gold") return new MeshStandardMaterial({ color, metalness: 1, roughness: 0.3 });
-  return new MeshStandardMaterial({ color, metalness: 1, roughness: 0.28 });
+/** Painted fronts: matte, or high gloss with a clear coat. Wood stays satin. */
+function frontMaterial(c: CabinetColor, paint: PaintFinishId) {
+  if (c.kind === "wood") return new MeshStandardMaterial({ map: woodTexture(c.wood), roughness: 0.55 });
+  if (paint === "gloss") {
+    return new MeshPhysicalMaterial({ color: c.color, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05 });
+  }
+  return new MeshStandardMaterial({ color: c.color, roughness: 0.66 });
 }
 
-export function createMaterials(
-  finish: FinishOption | undefined,
-  worktop: WorktopOption | undefined,
-  handleColor: HandleColorOption | undefined,
-): MaterialSet {
-  // Cabinet fronts and their slightly darker carcass (it shows in the gaps
-  // between doors and reads as the shadow line).
-  let front: MeshStandardMaterial;
-  let carcass: MeshStandardMaterial;
-  if (finish?.kind === "wood") {
-    const map = woodTexture(finish.wood);
-    front = new MeshStandardMaterial({ map, roughness: 0.62 });
-    carcass = new MeshStandardMaterial({ map, color: "#8f8f8f", roughness: 0.7 });
+/** Carcass: a darker version of the front, so the gaps between doors read as shadow lines. */
+function carcassMaterial(c: CabinetColor) {
+  if (c.kind === "wood") return new MeshStandardMaterial({ map: woodTexture(c.wood), color: "#8f8f8f", roughness: 0.7 });
+  const col = new Color(c.color);
+  const hsl = { h: 0, s: 0, l: 0 };
+  col.getHSL(hsl);
+  return new MeshStandardMaterial({ color: new Color().setHSL(hsl.h, hsl.s, Math.max(0.03, hsl.l * 0.6)), roughness: 0.75 });
+}
+
+export function cabinetMaterials(c: CabinetColor, paint: PaintFinishId) {
+  return { front: frontMaterial(c, paint), carcass: carcassMaterial(c) };
+}
+
+export function surfaceMaterials(worktop: WorktopOption, backsplash: BacksplashOption, lower: CabinetColor): Group<"worktop" | "splash"> {
+  const map = worktopTexture(worktop);
+  const roughness = worktop.roughness ?? 0.2;
+  let splash: Material;
+  if (backsplash.kind === "subway") {
+    splash = new MeshStandardMaterial({ map: subwayTexture(), roughness: 0.16 });
+  } else if (backsplash.kind === "glass") {
+    // Back-painted glass in the lower cabinet colour.
+    splash = new MeshPhysicalMaterial({ color: lower.color, roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02 });
   } else {
-    const c = new Color(finish?.color ?? "#ECEAE4");
-    front = new MeshStandardMaterial({ color: c, roughness: 0.5 });
-    const hsl = { h: 0, s: 0, l: 0 };
-    c.getHSL(hsl);
-    const dark = new Color().setHSL(hsl.h, hsl.s, Math.max(0.04, hsl.l * 0.62));
-    carcass = new MeshStandardMaterial({ color: dark, roughness: 0.7 });
+    splash = new MeshStandardMaterial({ map, roughness: Math.min(0.9, roughness + 0.05) });
   }
+  return { worktop: new MeshStandardMaterial({ map, roughness }), splash };
+}
 
-  const kind = worktop?.kind ?? "marble";
-  const map = worktopTexture(kind);
-  const roughness = { marble: 0.22, granite: 0.3, concrete: 0.85, wood: 0.55 }[kind];
-  const top = new MeshStandardMaterial({ map, roughness });
-  // Backsplash in the same stone; with a wood worktop, a plain painted wall.
-  const splash =
-    kind === "wood"
-      ? new MeshStandardMaterial({ color: "#e9e5de", roughness: 0.9 })
-      : new MeshStandardMaterial({ map, roughness: Math.min(0.9, roughness + 0.08) });
+export function handleMaterial(option: HandleColorOption | undefined) {
+  const color = option?.color ?? "#A7ABB0";
+  if (option?.id === "black") return new MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.42 });
+  return new MeshStandardMaterial({ color, metalness: 1, roughness: 0.3 });
+}
 
+export function ledMaterials(color: string | null): Group<"led" | "ledWash"> {
+  const c = new Color(color ?? "#ffb46b");
   return {
-    front,
-    carcass,
-    worktop: top,
-    splash,
-    handle: handleMaterial(handleColor),
-    gola: new MeshStandardMaterial({ color: "#3b3d40", metalness: 0.7, roughness: 0.4 }),
-    steel: new MeshStandardMaterial({ color: "#c3c6ca", metalness: 1, roughness: 0.32 }),
-    glass: new MeshStandardMaterial({ color: "#0b0c0d", metalness: 0.3, roughness: 0.12 }),
-    basin: new MeshStandardMaterial({ color: "#6f7377", metalness: 1, roughness: 0.45 }),
+    led: new MeshBasicMaterial({ color: c, toneMapped: false }),
+    ledWash: new MeshBasicMaterial({
+      map: rampTexture("linear"),
+      color: c,
+      transparent: true,
+      opacity: 0.2,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    }),
   };
 }
 
-export function disposeMaterials(set: MaterialSet) {
-  // Textures are cached and shared; only the materials are disposed.
-  for (const m of Object.values(set)) m.dispose();
+export function wallMaterial(color: string) {
+  return new MeshStandardMaterial({ color, roughness: 0.95 });
+}
+
+/** Materials that never change with the design. */
+export function staticMaterials(): Group<"gola" | "steel" | "glass" | "basin" | "ceiling" | "frame" | "sky"> {
+  return {
+    gola: new MeshStandardMaterial({ color: "#3b3d40", metalness: 0.7, roughness: 0.4 }),
+    // Brushed stainless: streaked colour map, fairly rough metal.
+    steel: new MeshStandardMaterial({ map: brushedTexture(), color: "#e3e6e9", metalness: 0.9, roughness: 0.3 }),
+    glass: new MeshStandardMaterial({ color: "#0b0c0d", metalness: 0.3, roughness: 0.1 }),
+    basin: new MeshStandardMaterial({ color: "#6f7377", metalness: 1, roughness: 0.45 }),
+    ceiling: new MeshStandardMaterial({ color: "#f3f1ec", roughness: 1 }),
+    frame: new MeshStandardMaterial({ color: "#2b2d30", metalness: 0.4, roughness: 0.5 }),
+    sky: new MeshBasicMaterial({ color: "#f4f7fb", toneMapped: false }),
+  };
+}
+
+/** Dispose after the replacement has rendered, so compiled programs are reused. */
+export function disposeLater(items: Iterable<{ dispose: () => void } | null | undefined>) {
+  const list = [...items];
+  setTimeout(() => {
+    for (const m of list) m?.dispose();
+  }, 1500);
 }

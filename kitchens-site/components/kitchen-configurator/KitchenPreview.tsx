@@ -10,7 +10,7 @@ import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { hasWebGL, isLowPowerDevice, prefersReducedMotion } from "./device";
+import { hasWebGL, isLowPowerDevice, isMobileDevice, prefersReducedMotion } from "./device";
 import type { KitchenConfiguratorConfig } from "./types";
 
 const KitchenCanvas = dynamic(() => import("./KitchenCanvas"), { ssr: false, loading: () => null });
@@ -35,6 +35,7 @@ type IdleWindow = Window & {
 export function KitchenPreview({ config, poster, posterLabel, liveLabel, delay = 2500, className = "" }: KitchenPreviewProps) {
   const [load, setLoad] = useState(false);
   const [ready, setReady] = useState(false);
+  const [mobile, setMobile] = useState(false);
 
   useEffect(() => {
     if (prefersReducedMotion() || isLowPowerDevice()) return;
@@ -47,7 +48,9 @@ export function KitchenPreview({ config, poster, posterLabel, liveLabel, delay =
       if (done) return;
       done = true;
       cleanup();
-      if (hasWebGL()) setLoad(true);
+      if (!hasWebGL()) return;
+      setMobile(isMobileDevice());
+      setLoad(true);
     };
     const onIdle = () => {
       timer = setTimeout(start, delay);
@@ -79,7 +82,14 @@ export function KitchenPreview({ config, poster, posterLabel, liveLabel, delay =
       <div className={`absolute inset-0 transition-opacity duration-700 ${ready ? "opacity-0" : "opacity-100"}`}>{poster}</div>
       {load && (
         <div className={`absolute inset-0 transition-opacity duration-700 ${ready ? "opacity-100" : "opacity-0"}`}>
-          <KitchenCanvas state={config.previewState} config={config} mode="preview" onReady={() => setReady(true)} />
+          <KitchenCanvas
+            state={config.previewState}
+            config={config}
+            mode="preview"
+            mobile={mobile}
+            quality={mobile ? "low" : "high"}
+            onReady={() => setReady(true)}
+          />
         </div>
       )}
       {ready ? liveLabel : posterLabel}

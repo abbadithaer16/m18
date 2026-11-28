@@ -1,7 +1,9 @@
 # kitchen-configurator
 
 A reusable 3D kitchen configurator (React Three Fiber) driven by one config
-object. Copy this folder into another Next.js + Tailwind site to reuse it.
+object. Everything is procedural: three.js geometry and CanvasTextures. No
+3D models, HDR files, image textures or CDN requests. Copy this folder into
+another Next.js + Tailwind site to reuse it.
 
 ## Use
 
@@ -25,31 +27,50 @@ import { KitchenPreview } from "@/components/kitchen-configurator/KitchenPreview
 Import from the individual files (as above) rather than `index.ts` in pages
 that must stay light, so bundlers never pull in the configurator by accident.
 
-## Config
+## Config (each client's catalogue)
 
-`types.ts` documents every field. A client provides:
+`types.ts` documents every field. All colours, materials and options are data:
 
-- `layouts`, `doorStyles`, `finishes`, `worktops`, `handleTypes`,
-  `handleColors`: the catalogue, with labels.
-- `wallLength`: slider range in cm (default 200–500, step 10).
-- `presets`: one-tap designs, e.g. "like the showroom".
-- `defaultState` (configurator) and `previewState` (preview).
-- optional `dimensions` (cm) and `text` (any interface string; Arabic
-  defaults live in `defaults.ts`).
+| Field | What it is |
+|---|---|
+| `layouts`, `wallLength`, `doorStyles` | I / L / U, slider range (cm), flat / shaker |
+| `colorGroups` | Grouped cabinet colours. `kind: "paint"` with a hex, or `kind: "wood"` with `wood: { base, dark, light, grainScale, seed }` for procedural grain |
+| `paintFinishes` | مطفي / لامع (gloss = clear-coated physical material; wood stays satin) |
+| `worktops` | `kind` marble / granite / quartz / concrete / wood / terrazzo, base `color`, `accents` (veins, speckles, chips), `seed`, `roughness` |
+| `backsplashes` | `same` (worktop), `subway` (white tiles), `glass` (back-painted, lower cabinet colour) |
+| `handleTypes`, `handleColors` | bar / knob / gola, metal colours |
+| `fridges`, `fridgePositions` | stainless side-by-side (90 x 180) / integrated / none, at the start or end of the main wall |
+| `leds`, `pendants`, `pendantShapes` | LED strip colour (or none), pendant shade colour (or none), dome / cylinder |
+| `seatings`, `tableShapes` | stool and chair style, dining table shape (used when there is no island) |
+| `wallPaints`, `floors` | room paint, porcelain or parquet floors |
+| `presets` | one-tap looks; each sets every option |
+| `defaultState`, `previewState` | the first view in the configurator and in the preview |
+| `dimensions`, `text` | optional overrides of proportions (cm) and any interface string |
 
 ## How it works
 
 | File | Role |
 |---|---|
-| `plan.ts` | Builds the kitchen in cm from real proportions: base 87 high / 60 deep on a 10 cm plinth, 3 cm worktop, wall units 70 high / 35 deep from 145 cm, 220 cm tall unit, ~60 cm modules with standard narrower modules and fillers. Blind corners, sink, hob with built-in oven and hood, drawer stacks, end panels, island. Shaker doors are a 6 cm frame around a recessed panel. Everything is merged into one geometry per material (about ten draw calls). |
-| `island.ts` | Island fit check, kept free of three.js so the UI bundle stays small. |
-| `textures.ts` | Procedural `CanvasTexture`s: oak and walnut grain, marble veins, black granite, concrete, floor tiles. No image files. |
-| `materials.ts` | Materials per finish, worktop and handle colour. |
-| `KitchenCanvas.tsx` | The R3F scene, loaded with `next/dynamic` (`ssr: false`). `frameloop="demand"`, DPR capped at 1.5 (1 on weak devices), one shadow-casting light, contact shadows, OrbitControls with limits (never below the floor, clamped zoom, no pan), camera framing that fits the kitchen to the screen, PNG snapshot (`preserveDrawingBuffer`). |
-| `KitchenConfigurator.tsx`, `Steps.tsx` | The five steps (bottom sheet on phones, side panel on desktop), preset buttons, download and WhatsApp actions. |
-| `message.ts` | The WhatsApp message and summary lines. |
-| `snapshot.ts` | Downloadable PNG: the view plus a dark strip with brand and choices. |
-| `device.ts` | Reduced motion, Save-Data / slow network / weak device, WebGL checks. |
+| `plan.ts` | Builds the kitchen in cm from real proportions (base 87 / 60 deep on a 10 cm plinth, 3 cm worktop, wall units 70 / 35 from 145 cm, 220 cm tall unit, ~60 cm modules with fillers). Fridge slot on the main wall with the modules laid out around it, blind corners, sink, hob with oven and hood, island (fronts towards the kitchen and a 25 cm overhang when there are stools), LED strips and their light washes, room walls with a window, ceiling. Merges everything into one geometry per material and returns anchor points for the extras. |
+| `fit.ts` | Island and fridge fit checks, free of three.js so the UI bundle stays small. |
+| `extras.ts` | Low-poly stools, chairs, tables, pendants, spots, plants and props. |
+| `textures.ts` | CanvasTextures: wood, marble, granite, quartz, concrete, terrazzo, subway tiles, porcelain and parquet floors, brushed steel, light ramps. |
+| `materials.ts` | Materials in small groups; old ones are disposed after the new ones render, so shader programs are reused. |
+| `KitchenCanvas.tsx` | The scene: ACES tone mapping, Lightformer environment, window light (1024 shadow map on desktop only), ContactShadows, night mode (600 ms fade of fixed lights, emissive LEDs, pendants and spots), instanced stools / chairs / pendants / spots / leaves, camera framing with a one-time 2.5 s intro glide, FPS probe, PNG snapshot. |
+| `KitchenConfigurator.tsx`, `Steps.tsx` | Six steps (bottom sheet on phones, side panel on desktop), presets, night button, download and WhatsApp. |
+| `message.ts`, `snapshot.ts` | WhatsApp message and the summary strip on the downloaded image. |
+| `device.ts` | Reduced motion, weak-device and WebGL checks. |
+
+## Performance
+
+- `frameloop="demand"`: frames render only on change or interaction.
+- DPR capped at 1.5, 1.25 on weak devices.
+- Weak device = 4 or fewer CPU cores, < 4 GB memory, Save-Data or 2G/3G,
+  or under 30 fps in the first two seconds. Weak devices and phones get no
+  shadow map (ContactShadows stay); weak devices also get simpler plants.
+- `?quality=high` or `?quality=low` in the URL forces a level.
+- The light count never changes (night lights sit at intensity 0 by day), so
+  toggling options never recompiles shaders.
 
 ## Requirements in the host site
 

@@ -1,17 +1,18 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Download, LoaderCircle, RotateCcw, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, LoaderCircle, Moon, RotateCcw, Sparkles, Sun } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { clampState, resolveDimensions, resolveText } from "./defaults";
-import { hasWebGL, isLowPowerDevice, prefersReducedMotion } from "./device";
+import { normalizeState, resolveDimensions, resolveText } from "./defaults";
+import { hasWebGL, isLowPowerDevice, isMobileDevice, prefersReducedMotion } from "./device";
+import { fridgeFit, islandSlot } from "./fit";
 import { WhatsAppGlyph } from "./icons";
 import type { KitchenCanvasHandle } from "./KitchenCanvas";
 import { buildMessage, summarize, whatsappUrl } from "./message";
-import { islandSlot } from "./island";
 import { composeSnapshot, downloadBlob } from "./snapshot";
 import { STEP_KEYS, StepContent } from "./Steps";
+import type { TargetChoice } from "./Steps";
 import type { BrandInfo, KitchenConfiguratorConfig, KitchenState, WhatsAppTarget } from "./types";
 
 const KitchenCanvas = dynamic(() => import("./KitchenCanvas"), { ssr: false, loading: () => null });
@@ -24,17 +25,26 @@ export interface KitchenConfiguratorProps {
 }
 
 type Support = "checking" | "ok" | "none";
+type Quality = "high" | "low";
+
+/** `?quality=high|low` forces a quality level (handy on a slow demo laptop). */
+function forcedQuality(): Quality | null {
+  const q = new URLSearchParams(window.location.search).get("quality");
+  return q === "high" || q === "low" ? q : null;
+}
 
 export function KitchenConfigurator({ config, whatsapp, brand, className = "" }: KitchenConfiguratorProps) {
   const text = useMemo(() => resolveText(config), [config]);
   const dims = useMemo(() => resolveDimensions(config), [config]);
   const idPrefix = useId().replace(/:/g, "");
 
-  const [state, setState] = useState<KitchenState>(() => clampState(config.defaultState, config));
+  const [state, setState] = useState<KitchenState>(() => normalizeState(config.defaultState, config));
   const [step, setStep] = useState(0);
+  const [target, setTarget] = useState<TargetChoice>("all");
   const [expanded, setExpanded] = useState(true);
   const [support, setSupport] = useState<Support>("checking");
-  const [lowPower, setLowPower] = useState(false);
+  const [quality, setQuality] = useState<Quality>("high");
+  const [mobile, setMobile] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [ready, setReady] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -44,19 +54,27 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
   useEffect(() => {
     // Client-only capability checks, run once after mount.
     setSupport(hasWebGL() ? "ok" : "none");
-    setLowPower(isLowPowerDevice());
+    setQuality(forcedQuality() ?? (isLowPowerDevice() ? "low" : "high"));
+    setMobile(isMobileDevice());
     setReducedMotion(prefersReducedMotion());
+  }, []);
+  const onWeak = useCallback(() => {
+    if (!forcedQuality()) setQuality("low");
   }, []);
 
   const islandFits = islandSlot(state, dims) !== null;
-  // The island only counts when it fits the chosen walls.
-  const effective = useMemo<KitchenState>(() => ({ ...state, island: state.island && islandFits }), [state, islandFits]);
+  const fridge = fridgeFit(state, dims);
+  // The island and fridge only count when they fit the chosen walls.
+  const effective = useMemo<KitchenState>(
+    () => ({ ...state, island: state.island && islandFits, fridge: fridge.slot ? state.fridge : "none" }),
+    [state, islandFits, fridge.slot],
+  );
   // Dragging a wall slider fires many events; let React skip stale rebuilds.
-  const deferred = useDeferredValue(effective);
+  const deferred = useDeferredValue(state);
 
   const update = useCallback((patch: Partial<KitchenState>) => setState((s) => ({ ...s, ...patch })), []);
 
-  const message = buildMessage(effective, config, text, whatsapp);
+  const message = buildMessage(effective, config, text, whatsapp, dims);
   const waHref = whatsappUrl(whatsapp.number, message);
 
   useEffect(() => {
@@ -70,7 +88,7 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
     if (!view || busy) return;
     setBusy(true);
     try {
-      const blob = await composeSnapshot(view, brand, text.snapshotTitle, summarize(effective, config, text));
+      const blob = await composeSnapshot(view, brand, text.snapshotTitle, summarize(effective, config, text, dims));
       if (blob) {
         downloadBlob(blob, "kitchen-design.png");
         setToast(text.downloaded);
@@ -82,12 +100,15 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
 
   const stepKey = STEP_KEYS[step];
   const panelId = `${idPrefix}-panel`;
+  const chip =
+    "inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white/95 px-3.5 text-sm font-bold text-graphite shadow-sm ring-1 ring-graphite/10 hover:bg-white";
+  const round = "grid size-10 place-items-center rounded-full shadow-sm ring-1 ring-graphite/10";
 
   return (
     <div className={`flex flex-col lg:flex-row-reverse ${className}`}>
       {/* 3D view */}
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="relative min-h-[240px] flex-1 overflow-hidden bg-[#ebe9e4]">
+        <div className="relative min-h-[240px] flex-1 overflow-hidden bg-[#e9e6e0]">
           {support === "ok" && (
             <div
               className={`absolute inset-0 transition-opacity duration-500 ${ready ? "opacity-100" : "opacity-0"}`}
@@ -97,9 +118,12 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
               <KitchenCanvas
                 state={deferred}
                 config={config}
-                lowPower={lowPower}
+                quality={quality}
+                mobile={mobile}
                 reducedMotion={reducedMotion}
+                intro
                 onReady={() => setReady(true)}
+                onWeak={onWeak}
                 handleRef={handleRef}
               />
             </div>
@@ -118,37 +142,47 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
             </div>
           )}
 
+          {/* Presets at the start, view buttons stacked at the end. */}
           <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
             <div className="pointer-events-auto flex flex-wrap gap-2">
               {config.presets.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => update(p.state)}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white/95 px-3.5 text-sm font-bold text-graphite shadow-sm ring-1 ring-graphite/10 hover:bg-white"
-                >
+                <button key={p.id} type="button" onClick={() => update(p.state)} className={chip}>
                   <Sparkles className="size-4 text-brand" aria-hidden="true" />
                   {p.label}
                 </button>
               ))}
             </div>
-            {support === "ok" && (
+            <div className="pointer-events-auto flex flex-col gap-2">
+              {support === "ok" && (
+                <button
+                  type="button"
+                  onClick={() => handleRef.current?.resetView()}
+                  className={`${round} bg-white/95 text-graphite hover:bg-white`}
+                  aria-label={text.resetView}
+                  title={text.resetView}
+                >
+                  <RotateCcw className="size-4" aria-hidden="true" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleRef.current?.resetView()}
-                className="pointer-events-auto grid size-10 place-items-center rounded-full bg-white/95 text-graphite shadow-sm ring-1 ring-graphite/10 hover:bg-white"
-                aria-label={text.resetView}
-                title={text.resetView}
+                onClick={() => update({ night: !state.night })}
+                aria-pressed={state.night}
+                className={`${round} ${state.night ? "bg-graphite text-[#ffcf96]" : "bg-white/95 text-graphite hover:bg-white"}`}
+                aria-label={text.nightButton}
+                title={state.night ? text.dayButton : text.nightButton}
               >
-                <RotateCcw className="size-4" aria-hidden="true" />
+                {state.night ? <Sun className="size-4" aria-hidden="true" /> : <Moon className="size-4" aria-hidden="true" />}
               </button>
-            )}
+            </div>
           </div>
 
           {ready && (
-            <p className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-xs text-stone-ink" aria-hidden="true">
-              <span className="pointer-fine:hidden">{text.dragHint}</span>
-              <span className="hidden pointer-fine:inline">{text.dragHintMouse}</span>
+            <p className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center" aria-hidden="true">
+              <span className="rounded-full bg-white/85 px-3 py-0.5 text-xs text-stone-ink">
+                <span className="pointer-fine:hidden">{text.dragHint}</span>
+                <span className="hidden pointer-fine:inline">{text.dragHintMouse}</span>
+              </span>
             </p>
           )}
 
@@ -156,15 +190,13 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
             {toast && <p className="rounded-md bg-graphite px-4 py-2.5 text-sm text-worktop shadow-lg">{toast}</p>}
           </div>
         </div>
-        <p className="border-t border-stone/30 bg-worktop px-4 py-2 text-center text-xs leading-relaxed text-stone-ink">
-          {text.note}
-        </p>
+        <p className="border-t border-stone/30 bg-worktop px-4 py-2 text-center text-xs leading-relaxed text-stone-ink">{text.note}</p>
       </div>
 
       {/* Steps: bottom sheet on phones, side panel on desktop */}
       <section
         aria-labelledby={`${idPrefix}-title`}
-        className="relative z-10 flex max-h-[46dvh] flex-col rounded-t-lg border-t border-stone/30 bg-white shadow-[0_-8px_24px_rgb(29_31_33/0.08)] lg:max-h-none lg:w-[400px] lg:rounded-none lg:border-t-0 lg:border-e lg:shadow-none"
+        className="relative z-10 flex max-h-[48dvh] flex-col rounded-t-lg border-t border-stone/30 bg-white shadow-[0_-8px_24px_rgb(29_31_33/0.08)] lg:max-h-none lg:w-[420px] lg:rounded-none lg:border-t-0 lg:border-e lg:shadow-none"
       >
         <button
           type="button"
@@ -180,14 +212,17 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
           </span>
         </button>
 
-        <h1 id={`${idPrefix}-title`} className="sr-only lg:not-sr-only lg:px-6 lg:pt-6 lg:pb-4 lg:font-display lg:text-2xl lg:font-bold lg:text-graphite">
+        <h1
+          id={`${idPrefix}-title`}
+          className="sr-only lg:not-sr-only lg:px-6 lg:pt-6 lg:pb-4 lg:font-display lg:text-2xl lg:font-bold lg:text-graphite"
+        >
           {text.title}
         </h1>
 
         <div
           role="tablist"
           aria-label={text.title}
-          className="grid grid-cols-5 gap-1 px-3 lg:px-5"
+          className="grid grid-cols-6 gap-0.5 px-2 lg:px-4"
           onKeyDown={(e) => {
             // Arrow keys move between steps; in RTL the next step is to the left.
             const last = STEP_KEYS.length - 1;
@@ -215,7 +250,7 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
                   setStep(i);
                   setExpanded(true);
                 }}
-                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 border-b-2 pb-1.5 pt-1 text-xs transition-colors ${
+                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 whitespace-nowrap border-b-2 pb-1.5 pt-1 text-[11px] transition-colors sm:text-xs ${
                   active ? "border-brand font-bold text-graphite" : "border-transparent text-stone-ink hover:text-graphite"
                 }`}
               >
@@ -237,9 +272,7 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
           id={panelId}
           role="tabpanel"
           aria-labelledby={`${idPrefix}-tab-${stepKey}`}
-          className={`min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-stone/25 px-4 pt-4 pb-3 lg:block lg:px-6 lg:pt-6 ${
-            expanded ? "" : "hidden"
-          }`}
+          className={`relative min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-stone/25 px-4 pt-4 pb-3 lg:block lg:px-6 lg:pt-6 ${expanded ? "" : "hidden"}`}
         >
           <StepContent
             step={stepKey}
@@ -247,6 +280,9 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
             config={config}
             text={text}
             islandFits={islandFits}
+            fridgeNeededWall={fridge.neededWall}
+            target={target}
+            setTarget={setTarget}
             update={update}
             idPrefix={idPrefix}
           />
@@ -277,7 +313,7 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
                 type="button"
                 onClick={download}
                 disabled={!ready || busy}
-                className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-md border border-graphite/25 bg-white px-3.5 text-sm font-bold text-graphite hover:border-graphite disabled:opacity-50"
+                className="inline-flex min-h-12 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border border-graphite/25 bg-white px-2.5 text-[13px] font-bold text-graphite hover:border-graphite disabled:opacity-50 sm:gap-2 sm:px-3.5 sm:text-sm"
               >
                 <Download className="size-4" aria-hidden="true" />
                 {text.download}
@@ -287,7 +323,7 @@ export function KitchenConfigurator({ config, whatsapp, brand, className = "" }:
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-md bg-brand px-3 text-sm font-bold text-white hover:bg-brand-dark"
+              className="inline-flex min-h-12 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-brand px-2 text-[13px] font-bold text-white hover:bg-brand-dark sm:gap-2 sm:px-3 sm:text-sm"
             >
               <WhatsAppGlyph className="size-5 shrink-0" />
               {text.send}

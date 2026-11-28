@@ -1,4 +1,6 @@
-import type { ConfiguratorText, KitchenConfiguratorConfig, KitchenState, WhatsAppTarget } from "./types";
+import { colorName, findColor } from "./defaults";
+import { TABLE_CHAIRS, islandSlot } from "./fit";
+import type { ColorTarget, ConfiguratorText, Dimensions, KitchenConfiguratorConfig, KitchenState, WhatsAppTarget } from "./types";
 
 const WALL_COUNT = { I: 1, L: 2, U: 3 } as const;
 
@@ -7,26 +9,51 @@ export function formatMeters(cm: number) {
   return String(Number((cm / 100).toFixed(2)));
 }
 
-/** Human-readable summary of the design, one entry per message line. */
-export function summarize(state: KitchenState, config: KitchenConfiguratorConfig, text: ConfiguratorText) {
-  const t = text.message;
-  const layout = config.layouts.find((l) => l.id === state.layout)?.label ?? state.layout;
-  const walls = state.walls
-    .slice(0, WALL_COUNT[state.layout])
-    .map(formatMeters)
-    .join(" + ");
-  const door = config.doorStyles.find((d) => d.id === state.door)?.label ?? state.door;
-  const finish = config.finishes.find((f) => f.id === state.finish)?.label ?? state.finish;
-  const worktop = config.worktops.find((w) => w.id === state.worktop)?.label ?? state.worktop;
-  const handleType = config.handleTypes.find((h) => h.id === state.handle)?.label ?? state.handle;
-  const handleColor = config.handleColors.find((c) => c.id === state.handleColor)?.label ?? state.handleColor;
-  // Gola has no visible handle colour; its label already says so, e.g. "جولا (مخفي)".
-  const handles = state.handle === "gola" ? handleType : `${handleType} (${handleColor})`;
+const label = <T extends { id: string; label: string }>(list: T[], id: string) => list.find((o) => o.id === id)?.label ?? id;
 
-  return [
-    `${t.layout}: ${layout} | ${t.walls}: ${walls} ${text.meters} | ${t.island}: ${state.island ? t.yes : t.no}`,
-    `${t.door}: ${door} | ${t.finish}: ${finish} | ${t.worktop}: ${worktop} | ${t.handles}: ${handles}`,
-  ];
+/**
+ * Short, readable summary of the design, one entry per line. `state` must be
+ * the effective design (island and fridge only when they actually fit).
+ */
+export function summarize(state: KitchenState, config: KitchenConfiguratorConfig, text: ConfiguratorText, dims: Dimensions) {
+  const t = text.message;
+  const yesNo = (v: boolean) => (v ? text.yes : text.no);
+  const lines: string[] = [];
+
+  const walls = state.walls.slice(0, WALL_COUNT[state.layout]).map(formatMeters).join(" + ");
+  lines.push(`${t.layout}: ${label(config.layouts, state.layout)} | ${t.walls}: ${walls} ${text.meters} | ${t.island}: ${yesNo(state.island)}`);
+
+  // Colours: one name when they all match, otherwise upper / lower / island.
+  const targets: ColorTarget[] = state.island ? ["upper", "lower", "island"] : ["upper", "lower"];
+  const refs = targets.map((k) => state.colors[k]);
+  const painted = refs.some((r) => findColor(config, r).kind === "paint");
+  const finish = painted ? ` (${label(config.paintFinishes, state.paint)})` : "";
+  const names: Record<ColorTarget, string> = { upper: t.upper, lower: t.lower, island: t.islandColor };
+  const colors = refs.every((r) => r === refs[0])
+    ? `${t.color}: ${colorName(config, refs[0], text)}${finish}`
+    : `${t.colors}: ${targets.map((k) => `${names[k]} ${colorName(config, state.colors[k], text)}`).join("، ")}${finish}`;
+  lines.push(`${t.door}: ${label(config.doorStyles, state.door)} | ${colors}`);
+
+  const handle = state.handle === "gola" ? label(config.handleTypes, "gola") : `${label(config.handleTypes, state.handle)} (${label(config.handleColors, state.handleColor)})`;
+  lines.push(`${t.worktop}: ${label(config.worktops, state.worktop)} | ${t.backsplash}: ${label(config.backsplashes, state.backsplash)} | ${t.handles}: ${handle}`);
+
+  const island = state.island ? islandSlot(state, dims) : null;
+  const fridge = state.fridge === "none" ? t.none : `${label(config.fridges, state.fridge)} (${label(config.fridgePositions, state.fridgePosition)})`;
+  const light: string[] = [];
+  if (state.led !== "none") light.push(`LED ${label(config.leds, state.led)}`);
+  if (island && state.pendant !== "none") light.push(`${island.pendants} ${t.pendants} ${label(config.pendants, state.pendant)}`);
+  if (state.spots) light.push(t.spots);
+  lines.push(`${t.fridge}: ${fridge} | ${t.lighting}: ${light.length ? light.join("، ") : t.none} | ${t.night}: ${yesNo(state.night)}`);
+
+  let seating: string = t.none;
+  const style = label(config.seatings, state.seating);
+  if (state.seating !== "none") {
+    seating = island
+      ? `${island.stools} ${t.stools} ${style}`
+      : `${t.table} ${label(config.tableShapes, state.table)} + ${TABLE_CHAIRS[state.table]} ${t.chairs} ${style}`;
+  }
+  lines.push(`${t.seating}: ${seating} | ${t.plants}: ${yesNo(state.plants)}`);
+  return lines;
 }
 
 export function buildMessage(
@@ -34,8 +61,9 @@ export function buildMessage(
   config: KitchenConfiguratorConfig,
   text: ConfiguratorText,
   whatsapp: WhatsAppTarget,
+  dims: Dimensions,
 ) {
-  return [`${whatsapp.prefix} — ${text.message.title}`, ...summarize(state, config, text)].join("\n");
+  return [`${whatsapp.prefix} — ${text.message.title}`, ...summarize(state, config, text, dims)].join("\n");
 }
 
 export function whatsappUrl(number: string, message: string) {
